@@ -53,6 +53,10 @@ def translate(input_file, output_file):
                 printl("store [0x008C], r1")
                 printl("store [0x0090], r2")
                 printl("store [0x0094], r3")
+                printl("store [0x0098], r4")
+                printl("store [0x009C], r5")
+                printl("store [0x00A0], r6")
+                printl("store [0x00A4], r7")
                 interrupt_body = Program()
                 context_stack.append(interrupt_body)
                 continue
@@ -63,6 +67,10 @@ def translate(input_file, output_file):
                 printl("load r1, [0x008C]")
                 printl("load r2, [0x0090]")
                 printl("load r3, [0x0094]")
+                printl("load r4, [0x0098]")
+                printl("load r5, [0x009C]")
+                printl("load r6, [0x00A0]")
+                printl("load r7, [0x00A4]")
                 printl("reti")
                 printl("org 0x100")
                 printl("int_enable")
@@ -178,9 +186,10 @@ def do_if_math(line, reg="r0"):
         op2_arg = args[1].strip()
         if do_if_math(rs_arg, reg) == 0:
             load_operand(rs_arg, reg)
-        if do_if_math(op2_arg, "r3") == 0:
-            load_operand(op2_arg, "r3")
-        printl(f"adc {reg}, {reg}, r3")
+        temp_reg = "r5" if reg == "r4" else "r4"
+        if do_if_math(op2_arg, temp_reg) == 0:
+            load_operand(op2_arg, temp_reg)
+        printl(f"adc {reg}, {reg}, {temp_reg}")
         return 1
     if "read_byte(" in line or "read_word(" in line:
         return 0
@@ -246,9 +255,10 @@ def do_if_math(line, reg="r0"):
     if do_if_math(left, reg) == 0:
         load_operand(left, reg)
     if oper != ">>" and oper != "<<":
-        if do_if_math(right, "r3") == 0:
-            load_operand(right, "r3")
-        printl(f"{str_oper} {reg}, {reg}, r3")
+        temp_reg = "r5" if reg == "r4" else "r4"
+        if do_if_math(right, temp_reg) == 0:
+            load_operand(right, temp_reg)
+        printl(f"{str_oper} {reg}, {reg}, r4")
     else:
         printl(f"{str_oper} {reg}, {reg}, #{right}")
     return 1
@@ -322,13 +332,13 @@ def do_print(line):
         base = parts[0].strip()
         var_name = parts[1].strip()
         var_addr = symbol_table[var_name]
-        printl(f"load r2, #{base}")
-        printl(f"load r1, [0x{var_addr:04X}]")
-        printl("add r2, r2, r1")
+        printl(f"load r6, #{base}")
+        printl(f"load r7, [0x{var_addr:04X}]")
+        printl("add r6, r6, r7")
         if "print_byte" in line:
-            printl("store_byte [r2], r0")
+            printl("store_byte [r6], r0")
         else:
-            printl("store [r2], r0")
+            printl("store [r6], r0")
     else:
         if port.startswith("0x") or port.isdigit():
             if "print_byte" in line:
@@ -338,9 +348,9 @@ def do_print(line):
         else:
             printl(f"load r1, [0x{symbol_table[port]:04X}]")
             if "print_byte" in line:
-                printl("store_byte [r1], r0")
+                printl("store_byte [r7], r0")
             else:
-                printl("store [r1], r0")
+                printl("store [r7], r0")
 
 
 def do_change_value(line):
@@ -449,9 +459,9 @@ def do_condition(condition, label, jump_if_false=True):
     right = conditions[1].strip()
     if do_if_math(left, "r0") == 0:
         load_operand(left, "r0")
-    if do_if_math(right, "r2") == 0:
-        load_operand(right, "r2")
-    printl("cmp r0, r2")
+    if do_if_math(right, "r5") == 0:
+        load_operand(right, "r5")
+    printl("cmp r0, r5")
 
     if jump_if_false:
         printl(f"{str_oper1} {label}")

@@ -81,6 +81,7 @@ class Processor:
         self.result = 0
         self.addr = 0
         self.halted = False
+        self.runtime_error = None
         self.regs = [0] * 8
 
         self.pc = 0x0100  # счётчик команд
@@ -108,9 +109,8 @@ class Processor:
         if self.halted:
             return False
         self.cycles += 1
-        if self.state == "FETCH" and self.step_cnt == 0:
-            if self.check_interrupt():
-                return True
+        if self.check_interrupt():
+            return True
         if self.state == "FETCH":
             self.fetch()
         elif self.state == "DECODE":
@@ -136,7 +136,7 @@ class Processor:
             self.ir.append(next_byte)
             if len(self.ir) == 3:
                 if self.opcode in [0x30, 0x31, 0x32, 0x33, 0x34]:
-                    self.instr_len = 3  # у прыжков всегда 3 байта
+                    self.instr_len = 3  #у прыжков всегда 3 байта
                 else:
                     self.mode = (self.ir[2] >> 4) & 0x0F
                     if self.mode in [0, 4, 5]:
@@ -211,7 +211,14 @@ class Processor:
                 self.log(f"[Такт {self.cycles}] EXECUTE: div поддерживает только MODE 0, 1")
             op2 = self.get_operand_value(self.mode, self.rt)
             if op2 == 0:
-                self.log(f"[Такт {self.cycles}] EXECUTE: Division by zero!")
+                self.log(
+                    f"[Такт {self.cycles}] ОШИБКА: деление на ноль "
+                    f"(div), R{self.rs}={self.regs[self.rs]}, "
+                    f"операнд R{self.rt}={self.regs[self.rt]}. "
+                    f"Симуляция остановлена."
+                )
+                self.halted = True
+                return
             a = self.regs[self.rs]
             if a > 0x7FFFFFFF:
                 a -= 0x100000000
@@ -227,7 +234,14 @@ class Processor:
                 self.log(f"[Такт {self.cycles}] EXECUTE: mod поддерживает только MODE 0, 1")
             op2 = self.get_operand_value(self.mode, self.rt)
             if op2 == 0:
-                self.log(f"[Такт {self.cycles}] EXECUTE: Division by zero!")
+                self.log(
+                    f"[Такт {self.cycles}] ОШИБКА: деление на ноль "
+                    f"(mod), R{self.rs}={self.regs[self.rs]}, "
+                    f"операнд R{self.rt}={self.regs[self.rt]}. "
+                    f"Симуляция остановлена."
+                )
+                self.halted = True
+                return
             a = self.regs[self.rs]
             if a > 0x7FFFFFFF:
                 a -= 0x100000000
@@ -388,12 +402,25 @@ class Processor:
     def run(self):
         self.log("Процессор запущен")
         limit = 100000
-        while self.tick():
-            if self.cycles > limit:
-                self.log(f"лимит {limit} тактов превышен")
-                break
-        self.log(f"Stop. Всего тактов: {self.cycles}")
-        self.close()
+
+        try:
+            while self.tick():
+                if self.cycles > limit:
+                    self.log(f"Лимит {limit} тактов превышен")
+                    break
+
+        except Exception as e:
+            self.runtime_error = f"{type(e).__name__}: {e}"
+            self.halted = True
+            self.log(
+                f"[Такт {self.cycles}] ОШИБКА ВЫПОЛНЕНИЯ: "
+                f"{self.runtime_error}"
+            )
+            self.log("Симуляция аварийно остановлена.")
+
+        finally:
+            self.log(f"Stop. Всего тактов: {self.cycles}")
+            self.close()
 
     def write_register(self, rd, result):
         if rd == 15:
@@ -442,8 +469,14 @@ class Processor:
 
     def check_interrupt(self):
         if self.in_interrupt:
-            if len(self.input_schedule) > 0 and self.cycles >= self.input_schedule[0][0]:
-                self.log(f"[Такт {self.cycles}] Прерывание в прерывании")
+            while self.input_schedule and self.cycles >= self.input_schedule[0][0]:
+                tick, value = self.input_schedule.pop(0)
+                self.log(
+                    f"[Такт {self.cycles}] Прерывание в прерывании "
+                    f"(событие на такте {tick} отброшено)"
+                )
+            return False
+        if self.state != "FETCH" or self.step_cnt != 0 or self.ie != 1:
             return False
         if self.ie == 1 and len(self.input_schedule) > 0:
             if self.cycles >= self.input_schedule[0][0]:
@@ -489,6 +522,11 @@ class Processor:
             return self.regs[rs] + self.regs[rt]
         elif mode == 6:  # константа+индекс [addr16 + Rt]
             return ((self.ir[4] << 8) | self.ir[3]) + self.regs[rt]
+        else:
+            raise ValueError(
+                f"Недопустимый режим адресации: {mode}, "
+                f"PC=0x{self.pc:04X}, IR={self.ir}"
+            )
 
     def log(self, message):
         self.log_file.write(message + "\n")
