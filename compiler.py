@@ -142,9 +142,7 @@ def put_pstr(text, current_addr):
         raise ValueError("pstr поддерживает только символы размером в один байт")
 
     data_lines.append(
-        f"org 0x{current_addr:04X}\n"
-        + "db "
-        + ", ".join([str(len(encoded))] + [str(value) for value in encoded])
+        f"org 0x{current_addr:04X}\n" + "db " + ", ".join([str(len(encoded))] + [str(value) for value in encoded])
     )
 
     return current_addr + len(encoded) + 1

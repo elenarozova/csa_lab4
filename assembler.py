@@ -82,11 +82,7 @@ def go_first(input_file):
                 mnemonic = parts[0]
                 raw = parts[1:] if len(parts) > 1 else []
                 if mnemonic == "db":
-                    raw = [
-                        item.strip()
-                        for item in " ".join(raw).split(",")
-                        if item.strip()
-                    ]
+                    raw = [item.strip() for item in " ".join(raw).split(",") if item.strip()]
                 instr = ParsedInstruction(current_addr, mnemonic, raw, line)
                 instructions.append(instr)
                 instr_len = calculate_length(mnemonic, raw)

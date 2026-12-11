@@ -140,7 +140,7 @@ class Processor:
             self.ir.append(next_byte)
             if len(self.ir) == 3:
                 if self.opcode in [0x30, 0x31, 0x32, 0x33, 0x34]:
-                    self.instr_len = 3  #у прыжков всегда 3 байта
+                    self.instr_len = 3  # у прыжков всегда 3 байта
                 else:
                     self.mode = (self.ir[2] >> 4) & 0x0F
                     if self.mode in [0, 4, 5]:
@@ -420,10 +420,7 @@ class Processor:
         except Exception as e:
             self.runtime_error = f"{type(e).__name__}: {e}"
             self.halted = True
-            self.log(
-                f"[Такт {self.cycles}] ОШИБКА ВЫПОЛНЕНИЯ: "
-                f"{self.runtime_error}"
-            )
+            self.log(f"[Такт {self.cycles}] ОШИБКА ВЫПОЛНЕНИЯ: {self.runtime_error}")
             self.log("Симуляция аварийно остановлена.")
 
         finally:
@@ -479,10 +476,7 @@ class Processor:
         if self.in_interrupt:
             while self.input_schedule and self.cycles >= self.input_schedule[0][0]:
                 tick, value = self.input_schedule.pop(0)
-                self.log(
-                    f"[Такт {self.cycles}] Прерывание в прерывании "
-                    f"(событие на такте {tick} отброшено)"
-                )
+                self.log(f"[Такт {self.cycles}] Прерывание в прерывании (событие на такте {tick} отброшено)")
             return False
         if self.state != "FETCH" or self.step_cnt != 0 or self.ie != 1:
             return False
@@ -536,10 +530,7 @@ class Processor:
         elif mode == 6:  # константа+индекс [addr16 + Rt]
             return ((self.ir[4] << 8) | self.ir[3]) + self.regs[rt]
         else:
-            raise ValueError(
-                f"Недопустимый режим адресации: {mode}, "
-                f"PC=0x{self.pc:04X}, IR={self.ir}"
-            )
+            raise ValueError(f"Недопустимый режим адресации: {mode}, PC=0x{self.pc:04X}, IR={self.ir}")
 
     def log(self, message):
         self.log_file.write(message + "\n")
