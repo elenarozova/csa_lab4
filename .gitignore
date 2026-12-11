@@ -6,6 +6,8 @@ __pycache__/
 *.log
 *.lst
 *.asm
+*.kot
+*.schedule
 simulator.log
 program_ast.txt
 schedule.txt

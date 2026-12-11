@@ -18,6 +18,8 @@ from ast_parser import (
 
 symbol_table = {"count": 0x3000}
 var_addr = 0x3004
+data_addr = 0x3004
+data_lines: list[str] = []
 if_counter = 0
 while_counter = 0
 block: list[str] = []
@@ -53,10 +55,6 @@ def translate(input_file, output_file):
                 printl("store [0x008C], r1")
                 printl("store [0x0090], r2")
                 printl("store [0x0094], r3")
-                printl("store [0x0098], r4")
-                printl("store [0x009C], r5")
-                printl("store [0x00A0], r6")
-                printl("store [0x00A4], r7")
                 interrupt_body = Program()
                 context_stack.append(interrupt_body)
                 continue
@@ -67,10 +65,6 @@ def translate(input_file, output_file):
                 printl("load r1, [0x008C]")
                 printl("load r2, [0x0090]")
                 printl("load r3, [0x0094]")
-                printl("load r4, [0x0098]")
-                printl("load r5, [0x009C]")
-                printl("load r6, [0x00A0]")
-                printl("load r7, [0x00A4]")
                 printl("reti")
                 printl("org 0x100")
                 printl("int_enable")
@@ -105,6 +99,7 @@ def translate(input_file, output_file):
     if flag_for_if != 0:
         printl(f"{flag_for_if}:")
     printl("halt")
+    output_lines.extend(data_lines)
     with open("program_ast.txt", "w") as f:
         print_ast(program_ast, file=f)
     with open(output_file, "w") as f:
@@ -141,15 +136,18 @@ def do_let(line):
 
 
 def put_pstr(text, current_addr):
-    lenght = len(text)
-    printl(f"load r0, #{lenght}")
-    printl(f"store_byte [0x{current_addr:04X}], r0")
-    for i in range(len(text)):
-        addr = current_addr + i + 1
-        ascii_n = ord(text[i])
-        printl(f"load r0, #{ascii_n}")
-        printl(f"store_byte [0x{addr:04X}], r0")
-    return current_addr + lenght + 1
+    encoded = [ord(char) for char in text]
+
+    if any(value > 255 for value in encoded):
+        raise ValueError("pstr поддерживает только символы размером в один байт")
+
+    data_lines.append(
+        f"org 0x{current_addr:04X}\n"
+        + "db "
+        + ", ".join([str(len(encoded))] + [str(value) for value in encoded])
+    )
+
+    return current_addr + len(encoded) + 1
 
 
 def load_operand(value, register):
@@ -186,7 +184,10 @@ def do_if_math(line, reg="r0"):
         op2_arg = args[1].strip()
         if do_if_math(rs_arg, reg) == 0:
             load_operand(rs_arg, reg)
-        temp_reg = "r5" if reg == "r4" else "r4"
+        if in_interrupt:
+            temp_reg = "r2" if reg != "r2" else "r3"
+        else:
+            temp_reg = "r5" if reg == "r4" else "r4"
         if do_if_math(op2_arg, temp_reg) == 0:
             load_operand(op2_arg, temp_reg)
         printl(f"adc {reg}, {reg}, {temp_reg}")
@@ -255,10 +256,13 @@ def do_if_math(line, reg="r0"):
     if do_if_math(left, reg) == 0:
         load_operand(left, reg)
     if oper != ">>" and oper != "<<":
-        temp_reg = "r5" if reg == "r4" else "r4"
+        if in_interrupt:
+            temp_reg = "r2" if reg != "r2" else "r3"
+        else:
+            temp_reg = "r5" if reg == "r4" else "r4"
         if do_if_math(right, temp_reg) == 0:
             load_operand(right, temp_reg)
-        printl(f"{str_oper} {reg}, {reg}, r4")
+        printl(f"{str_oper} {reg}, {reg}, {temp_reg}")
     else:
         printl(f"{str_oper} {reg}, {reg}, #{right}")
     return 1
@@ -332,13 +336,17 @@ def do_print(line):
         base = parts[0].strip()
         var_name = parts[1].strip()
         var_addr = symbol_table[var_name]
-        printl(f"load r6, #{base}")
-        printl(f"load r7, [0x{var_addr:04X}]")
-        printl("add r6, r6, r7")
-        if "print_byte" in line:
-            printl("store_byte [r6], r0")
+        if in_interrupt:
+            a, b = "r2", "r3"
         else:
-            printl("store [r6], r0")
+            a, b = "r6", "r7"
+        printl(f"load {a}, #{base}")
+        printl(f"load {b}, [0x{var_addr:04X}]")
+        printl(f"add {a}, {a}, {b}")
+        if "print_byte" in line:
+            printl(f"store_byte [{a}], r0")
+        else:
+            printl(f"store [{a}], r0")
     else:
         if port.startswith("0x") or port.isdigit():
             if "print_byte" in line:
@@ -348,9 +356,9 @@ def do_print(line):
         else:
             printl(f"load r1, [0x{symbol_table[port]:04X}]")
             if "print_byte" in line:
-                printl("store_byte [r7], r0")
+                printl("store_byte [r1], r0")
             else:
-                printl("store [r7], r0")
+                printl("store [r1], r0")
 
 
 def do_change_value(line):
@@ -361,6 +369,10 @@ def do_change_value(line):
     value_node = parse_expression(value_part, symbol_table)
     assign_node = Assign(var_name, value_node)
     add_to_current_context(assign_node)
+
+    if value_part == var_name:
+        return
+
     if do_if_math(value_part, "r0") == 0:
         load_operand(value_part, "r0")
     printl(f"store [0x{addr:04X}], r0")

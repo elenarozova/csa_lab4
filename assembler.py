@@ -81,6 +81,12 @@ def go_first(input_file):
             if parts:
                 mnemonic = parts[0]
                 raw = parts[1:] if len(parts) > 1 else []
+                if mnemonic == "db":
+                    raw = [
+                        item.strip()
+                        for item in " ".join(raw).split(",")
+                        if item.strip()
+                    ]
                 instr = ParsedInstruction(current_addr, mnemonic, raw, line)
                 instructions.append(instr)
                 instr_len = calculate_length(mnemonic, raw)
@@ -188,6 +194,8 @@ def get_operand_mode(op_str):
 
 
 def calculate_length(mnemonic, raw):
+    if mnemonic == "db":
+        return len(raw)
     if mnemonic in ["halt", "reti", "int_enable", "int_disable"]:
         return 1
     if mnemonic in ["jmp", "jeq", "jne", "jlt", "jgt"]:
@@ -213,6 +221,15 @@ def calculate_length(mnemonic, raw):
 def encode_instruction(instr, labels):
     mnemonic = instr.mnemonic
     oper = instr.operands
+    if mnemonic == "db":
+        values = []
+        for operand in oper:
+            value = operand.rstrip(",")
+            number = int(value, 16) if value.lower().startswith("0x") else int(value)
+            if not 0 <= number <= 0xFF:
+                raise ValueError(f"db: значение вне диапазона байта: {value}")
+            values.append(number)
+        return values
     if mnemonic in ["halt", "reti", "int_enable", "int_disable"]:
         return [OPCODES[mnemonic]]
     if mnemonic in ["jmp", "jeq", "jne", "jlt", "jgt"] and len(oper) >= 1:

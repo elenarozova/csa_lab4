@@ -96,6 +96,10 @@ class Processor:
         self.flag_n = 0
         self.flag_c = 0
         self.flag_v = 0
+        self.saved_flag_z = 0
+        self.saved_flag_n = 0
+        self.saved_flag_c = 0
+        self.saved_flag_v = 0
         # для трэпа
         self.input_schedule = []
         self.output_buffer = []
@@ -369,6 +373,10 @@ class Processor:
         elif self.opcode == 0x42:
             self.log(f"[Такт {self.cycles}] EXECUTE: reti (возврат на 0x{self.epc:04X})")
             self.pc = self.epc
+            self.flag_z = self.saved_flag_z
+            self.flag_n = self.saved_flag_n
+            self.flag_c = self.saved_flag_c
+            self.flag_v = self.saved_flag_v
             self.ie = 1
             self.in_interrupt = False
 
@@ -485,6 +493,11 @@ class Processor:
                 self.log(f"Сохраняем PC=0x{self.pc:04X} в EPC")
                 self.log(f"Записываем значение {value} в R_INT")
                 self.epc = self.pc
+                self.epc = self.pc
+                self.saved_flag_z = self.flag_z
+                self.saved_flag_n = self.flag_n
+                self.saved_flag_c = self.flag_c
+                self.saved_flag_v = self.flag_v
                 self.r_int = value
                 self.ie = 0
                 self.pc = 0x0

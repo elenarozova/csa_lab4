@@ -4,6 +4,9 @@ interrupt {
   count = count+1
 }
 let len = read_byte(0x4000)
+while (count < len + 1) {
+  count = count
+}
 let i = 0
 let addr = 0x4000
 while (i<len){
