@@ -1,23 +1,23 @@
-import sys
 import re
+import sys
 
 from ast_parser import (
     Assign,
     Break,
+    FunctionCall,
+    FunctionDecl,
     IfStmt,
     Interrupt,
     LetDecl,
     PrintByte,
     PrintWord,
     Program,
+    Return,
     String,
     WhileStmt,
     parse_a_lot_of_conditions,
     parse_expression,
     print_ast,
-    FunctionDecl,
-    FunctionCall,
-    Return,
 )
 
 symbol_table = {"count": 0x3000}
@@ -55,13 +55,12 @@ def printl(line):
     else:
         output_lines.append(line)
 
+
 def allocate_word_slot():
     global var_addr
     address = (var_addr + 3) & ~3
     if address + 4 > 0x4000:
-        raise ValueError(
-            "Переполнена область статических данных (0x3000–0x3FFF)"
-        )
+        raise ValueError("Переполнена область статических данных (0x3000–0x3FFF)")
     var_addr = address + 4
     return address
 
@@ -96,10 +95,7 @@ def split_arguments(text):
 
 
 def parse_function_call(value):
-    match = re.fullmatch(
-        r"([A-Za-z_][A-Za-z0-9_]*)\s*\((.*)\)",
-        value.strip()
-    )
+    match = re.fullmatch(r"([A-Za-z_][A-Za-z0-9_]*)\s*\((.*)\)", value.strip())
 
     if not match:
         return None
@@ -114,21 +110,14 @@ def emit_function_call(name, args):
     expected = function_param_addrs[name]
 
     if len(args) != len(expected):
-        raise ValueError(
-            f"Функция {name} ожидает {len(expected)} аргументов, "
-            f"получено {len(args)}"
-        )
+        raise ValueError(f"Функция {name} ожидает {len(expected)} аргументов, получено {len(args)}")
 
-    for expression, address in zip(args, expected):
+    for expression, address in zip(args, expected, strict=True):
         if expression.startswith('"') and expression.endswith('"'):
-            raise ValueError(
-                "Передача строковых литералов в параметры пока не поддерживается"
-            )
+            raise ValueError("Передача строковых литералов в параметры пока не поддерживается")
 
         if parse_function_call(expression):
-            raise ValueError(
-                "Вложенные вызовы функций в аргументах пока не поддерживаются"
-            )
+            raise ValueError("Вложенные вызовы функций в аргументах пока не поддерживаются")
 
         if do_if_math(expression, "r0") == 0:
             load_operand(expression, "r0")
@@ -136,6 +125,7 @@ def emit_function_call(name, args):
         printl(f"store [0x{address:04X}], r0")
 
     printl(f"call {name}")
+
 
 def translate(input_file, output_file):
     global flag_for_if, in_interrupt, function_names, in_function, function_local_symbols
@@ -174,23 +164,15 @@ def translate(input_file, output_file):
     for source_line in source_lines:
         stripped = source_line.strip()
 
-        function_match = re.match(
-            r"function\s+([A-Za-z_][A-Za-z0-9_]*)\s*\((.*?)\)\s*\{",
-            stripped
-        )
+        function_match = re.match(r"function\s+([A-Za-z_][A-Za-z0-9_]*)\s*\((.*?)\)\s*\{", stripped)
 
         if function_match:
             current_pre_function = function_match.group(1)
             function_local_symbols[current_pre_function] = {}
-            function_brace_depth = (
-                stripped.count("{") - stripped.count("}")
-            )
+            function_brace_depth = stripped.count("{") - stripped.count("}")
             continue
 
-        let_match = re.match(
-            r'let\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$',
-            stripped
-        )
+        let_match = re.match(r"let\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$", stripped)
 
         if let_match:
             name, value = let_match.groups()
@@ -198,9 +180,7 @@ def translate(input_file, output_file):
             if current_pre_function is None:
                 target_symbols = global_symbol_table
             else:
-                target_symbols = function_local_symbols[
-                    current_pre_function
-                ]
+                target_symbols = function_local_symbols[current_pre_function]
 
             if name not in target_symbols:
                 if value.startswith('"') and value.endswith('"'):
@@ -208,15 +188,10 @@ def translate(input_file, output_file):
                     encoded = [ord(char) for char in text]
 
                     if any(byte > 255 for byte in encoded):
-                        raise ValueError(
-                            "pstr поддерживает только символы "
-                            "размером в один байт"
-                        )
+                        raise ValueError("pstr поддерживает только символы размером в один байт")
 
                     if name in string_addresses:
-                        raise ValueError(
-                            f"Повторное имя строковой переменной: {name}"
-                        )
+                        raise ValueError(f"Повторное имя строковой переменной: {name}")
 
                     current_addr = var_addr
                     string_addresses[name] = current_addr
@@ -228,19 +203,14 @@ def translate(input_file, output_file):
                     target_symbols[name] = current_addr
 
         if current_pre_function is not None:
-            function_brace_depth += (
-                stripped.count("{") - stripped.count("}")
-            )
+            function_brace_depth += stripped.count("{") - stripped.count("}")
 
             if function_brace_depth == 0:
                 current_pre_function = None
 
     symbol_table.update(global_symbol_table)
     for source_line in source_lines:
-        match = re.match(
-            r"\s*function\s+([A-Za-z_][A-Za-z0-9_]*)\s*\((.*?)\)\s*\{",
-            source_line
-        )
+        match = re.match(r"\s*function\s+([A-Za-z_][A-Za-z0-9_]*)\s*\((.*?)\)\s*\{", source_line)
 
         if match:
             name = match.group(1)
@@ -250,12 +220,9 @@ def translate(input_file, output_file):
                 raise ValueError(f"Повторное объявление функции: {name}")
 
             if len(set(params)) != len(params) or any(
-                not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", item)
-                for item in params
+                not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", item) for item in params
             ):
-                raise ValueError(
-                    f"Некорректный список параметров функции {name}"
-                )
+                raise ValueError(f"Некорректный список параметров функции {name}")
 
             addresses = []
 
@@ -271,34 +238,23 @@ def translate(input_file, output_file):
             line = line.strip()
             if not line or line.startswith("//"):
                 continue
-            function_match = re.match(
-                r"function\s+([A-Za-z_][A-Za-z0-9_]*)\s*\((.*?)\)\s*\{",
-                line
-            )
+            function_match = re.match(r"function\s+([A-Za-z_][A-Za-z0-9_]*)\s*\((.*?)\)\s*\{", line)
 
             if function_match:
                 if in_function or block:
-                    raise ValueError(
-                        "Объявление функции допустимо только на верхнем уровне"
-                    )
+                    raise ValueError("Объявление функции допустимо только на верхнем уровне")
 
                 in_function = True
                 current_function = function_match.group(1)
                 params = function_param_names[current_function]
 
                 scoped_symbols = dict(global_symbol_table)
-                scoped_symbols.update(
-                    function_local_symbols.get(current_function, {})
-                )
+                scoped_symbols.update(function_local_symbols.get(current_function, {}))
 
-                for param_name, param_addr in zip(
-                    params,
-                    function_param_addrs[current_function]
-                ):
+                for param_name, param_addr in zip(params, function_param_addrs[current_function], strict=True):
                     if param_name in scoped_symbols:
                         raise ValueError(
-                            f"Параметр {param_name} функции "
-                            f"{current_function} конфликтует с глобальной переменной"
+                            f"Параметр {param_name} функции {current_function} конфликтует с глобальной переменной"
                         )
 
                     scoped_symbols[param_name] = param_addr
@@ -382,8 +338,9 @@ def translate(input_file, output_file):
     with open(output_file, "w") as f:
         f.write("\n".join(output_lines))
 
+
 def do_return(line):
-    value_part = line[len("return "):].strip()
+    value_part = line[len("return ") :].strip()
     return_node = Return(parse_expression(value_part, symbol_table))
     add_to_current_context(return_node)
 
@@ -391,7 +348,6 @@ def do_return(line):
         load_operand(value_part, "r0")
 
     printl("ret")
-
 
 
 def do_let(line):
@@ -404,17 +360,13 @@ def do_let(line):
     if value_part.startswith('"') and value_part.endswith('"'):
         text = value_part[1:-1]
         if var_name not in string_addresses:
-            raise ValueError(
-                f"Строка {var_name} не была учтена при предварительном анализе"
-            )
+            raise ValueError(f"Строка {var_name} не была учтена при предварительном анализе")
         current_addr = string_addresses[var_name]
         symbol_table[var_name] = current_addr
         if not in_function:
             global_symbol_table[var_name] = current_addr
 
-        add_to_current_context(
-            LetDecl(var_name, String(text))
-        )
+        add_to_current_context(LetDecl(var_name, String(text)))
 
         put_pstr(text, current_addr)
         return
@@ -428,29 +380,18 @@ def do_let(line):
         if not in_function:
             global_symbol_table[var_name] = current_addr
 
-    #Вызов функции
+    # Вызов функции
     call = parse_function_call(value_part)
 
     if call and call[0] in function_names:
         function_name, args = call
 
-        let_node = LetDecl(
-            var_name,
-            FunctionCall(
-                function_name,
-                [
-                    parse_expression(arg, symbol_table)
-                    for arg in args
-                ]
-            )
-        )
+        let_node = LetDecl(var_name, FunctionCall(function_name, [parse_expression(arg, symbol_table) for arg in args]))
 
         add_to_current_context(let_node)
         emit_function_call(function_name, args)
 
-        printl(
-            f"store [0x{symbol_table[var_name]:04X}], r0"
-        )
+        printl(f"store [0x{symbol_table[var_name]:04X}], r0")
         return
     value_node = parse_expression(value_part, symbol_table)
     let_node = LetDecl(var_name, value_node)
@@ -460,24 +401,22 @@ def do_let(line):
         load_operand(value_part, "r0")
     printl(f"store [0x{symbol_table[var_name]:04X}], r0")
 
+
 def put_pstr(text, current_addr):
     encoded = [ord(char) for char in text]
 
     if any(value > 255 for value in encoded):
-        raise ValueError(
-            "pstr поддерживает только символы размером в один байт"
-        )
+        raise ValueError("pstr поддерживает только символы размером в один байт")
 
     printl(f"load r0, #{len(encoded)}")
     printl(f"store_byte [0x{current_addr:04X}], r0")
 
     for offset, value in enumerate(encoded, start=1):
         printl(f"load r0, #{value}")
-        printl(
-            f"store_byte [0x{current_addr + offset:04X}], r0"
-        )
+        printl(f"store_byte [0x{current_addr + offset:04X}], r0")
 
     return current_addr + len(encoded) + 1
+
 
 def load_operand(value, register):
     if ("read_word" in value) or ("read_byte" in value):
@@ -498,14 +437,10 @@ def load_operand(value, register):
 
     elif value in string_addresses:
         # Имя строки обозначает адрес Pascal-строки.
-        printl(
-            f"load {register}, #0x{string_addresses[value]:04X}"
-        )
+        printl(f"load {register}, #0x{string_addresses[value]:04X}")
 
     else:
-        printl(
-            f"load {register}, [0x{symbol_table[value]:04X}]"
-        )
+        printl(f"load {register}, [0x{symbol_table[value]:04X}]")
 
 
 def do_if_math(line, reg="r0"):
@@ -709,21 +644,14 @@ def do_change_value(line):
     if call and call[0] in function_names:
         function_name, args = call
         assign_node = Assign(
-            var_name,
-            FunctionCall(
-                function_name,
-                [
-                    parse_expression(arg, symbol_table)
-                    for arg in args
-                ]
-            )
+            var_name, FunctionCall(function_name, [parse_expression(arg, symbol_table) for arg in args])
         )
         add_to_current_context(assign_node)
         emit_function_call(function_name, args)
 
         printl(f"store [0x{addr:04X}], r0")
         return
-    
+
     value_node = parse_expression(value_part, symbol_table)
     assign_node = Assign(var_name, value_node)
     add_to_current_context(assign_node)

@@ -107,6 +107,7 @@ class Program:
     def add(self, node):
         self.statements.append(node)
 
+
 class FunctionDecl:
     def __init__(self, name, params, body):
         self.name = name
@@ -213,17 +214,11 @@ def print_ast(node, indent=0, file=None):
         print_ast(node.body, indent + 1, file)
     elif isinstance(node, FunctionDecl):
         params = ", ".join(node.params)
-        print(
-            f"{prefix}FunctionDecl({node.name}({params}))",
-            file=file
-        )
+        print(f"{prefix}FunctionDecl({node.name}({params}))", file=file)
         print_ast(node.body, indent + 1, file)
 
     elif isinstance(node, FunctionCall):
-        print(
-            f"{prefix}FunctionCall({node.name})",
-            file=file
-        )
+        print(f"{prefix}FunctionCall({node.name})", file=file)
 
         for arg in node.args:
             print_ast(arg, indent + 1, file)

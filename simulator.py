@@ -141,7 +141,7 @@ class Processor:
             self.ir.append(next_byte)
             if len(self.ir) == 3:
                 if self.opcode in [0x30, 0x31, 0x32, 0x33, 0x34, 0x44]:
-                    self.instr_len = 3  #у прыжков всегда 3 байта
+                    self.instr_len = 3  # у прыжков всегда 3 байта
                 else:
                     self.mode = (self.ir[2] >> 4) & 0x0F
                     if self.mode in [0, 4, 5]:
@@ -157,7 +157,7 @@ class Processor:
 
     def decode(self):
         self.log(f"[Такт {self.cycles}] DECODE")
-        if self.opcode not in [0x40, 0x41, 0x42, 0x43,  0x44, 0x45]:
+        if self.opcode not in [0x40, 0x41, 0x42, 0x43, 0x44, 0x45]:
             self.rd = (self.ir[1] >> 4) & 0x0F
             self.rs = self.ir[1] & 0x0F
             self.rt = self.ir[2] & 0x0F
@@ -394,20 +394,14 @@ class Processor:
             self.sp -= 4
             self.pc = addr
 
-            self.log(
-                f"[Такт {self.cycles}] EXECUTE: call 0x{addr:04X}, "
-                f"возврат на 0x{return_address:04X}"
-            )
+            self.log(f"[Такт {self.cycles}] EXECUTE: call 0x{addr:04X}, возврат на 0x{return_address:04X}")
 
         elif self.opcode == 0x45:
             self.sp += 4
             return_address = self.memory.read_word(self.sp)
             self.pc = return_address
 
-            self.log(
-                f"[Такт {self.cycles}] EXECUTE: ret, "
-                f"возврат на 0x{return_address:04X}"
-            )
+            self.log(f"[Такт {self.cycles}] EXECUTE: ret, возврат на 0x{return_address:04X}")
         else:
             self.log(f"Неизвестная команда 0x{self.opcode:02X}")
 
