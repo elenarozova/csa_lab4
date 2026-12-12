@@ -45,7 +45,7 @@ ast: |
 input_schedule: []
 output: "hello world"
 output_codes: [104, 101, 108, 108, 111, 32, 119, 111, 114, 108, 100]
-cycles_total: 4516
+cycles_total: 5473
 cache_hits: 981
 cache_misses: 260
 machine_code: |

@@ -108,14 +108,16 @@ class Program:
         self.statements.append(node)
 
 class FunctionDecl:
-    def __init__(self, name, body):
+    def __init__(self, name, params, body):
         self.name = name
+        self.params = params
         self.body = body
 
 
 class FunctionCall:
-    def __init__(self, name):
+    def __init__(self, name, args=None):
         self.name = name
+        self.args = args or []
 
 
 class Return:
@@ -209,11 +211,22 @@ def print_ast(node, indent=0, file=None):
     elif isinstance(node, FunctionDecl):
         print(f"{prefix}FunctionDecl({node.name})", file=file)
         print_ast(node.body, indent + 1, file)
+    elif isinstance(node, FunctionDecl):
+        params = ", ".join(node.params)
+        print(
+            f"{prefix}FunctionDecl({node.name}({params}))",
+            file=file
+        )
+        print_ast(node.body, indent + 1, file)
+
     elif isinstance(node, FunctionCall):
-        print(f"{prefix}FunctionCall({node.name})", file=file)
-    elif isinstance(node, Return):
-        print(f"{prefix}Return", file=file)
-        print_ast(node.value, indent + 1, file)
+        print(
+            f"{prefix}FunctionCall({node.name})",
+            file=file
+        )
+
+        for arg in node.args:
+            print_ast(arg, indent + 1, file)
 
 
 def parse_expression(expr_str, symbol_table):

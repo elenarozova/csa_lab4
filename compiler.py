@@ -22,8 +22,13 @@ from ast_parser import (
 
 symbol_table = {"count": 0x3000}
 var_addr = 0x3004
-data_addr = 0x3004
+data_addr = 0x3008
 data_lines: list[str] = []
+string_addresses: dict[str, int] = {}
+function_param_addrs: dict[str, list[int]] = {}
+function_param_names: dict[str, list[str]] = {}
+function_local_symbols: dict[str, dict[str, int]] = {}
+global_symbol_table: dict[str, int] = {"count": 0x3000}
 if_counter = 0
 while_counter = 0
 block: list[str] = []
@@ -50,29 +55,224 @@ def printl(line):
     else:
         output_lines.append(line)
 
+def allocate_word_slot():
+    global var_addr
+    address = (var_addr + 3) & ~3
+    if address + 4 > 0x4000:
+        raise ValueError(
+            "Переполнена область статических данных (0x3000–0x3FFF)"
+        )
+    var_addr = address + 4
+    return address
+
+
+def split_arguments(text):
+    if not text.strip():
+        return []
+
+    result = []
+    start = 0
+    depth = 0
+    in_string = False
+
+    for index, char in enumerate(text):
+        if char == '"':
+            in_string = not in_string
+        elif not in_string:
+            if char == "(":
+                depth += 1
+            elif char == ")":
+                depth -= 1
+            elif char == "," and depth == 0:
+                result.append(text[start:index].strip())
+                start = index + 1
+
+    result.append(text[start:].strip())
+
+    if any(not item for item in result):
+        raise ValueError("Пустой аргумент при вызове функции")
+
+    return result
+
+
+def parse_function_call(value):
+    match = re.fullmatch(
+        r"([A-Za-z_][A-Za-z0-9_]*)\s*\((.*)\)",
+        value.strip()
+    )
+
+    if not match:
+        return None
+
+    return match.group(1), split_arguments(match.group(2))
+
+
+def emit_function_call(name, args):
+    if name not in function_param_addrs:
+        raise ValueError(f"Неизвестная функция: {name}")
+
+    expected = function_param_addrs[name]
+
+    if len(args) != len(expected):
+        raise ValueError(
+            f"Функция {name} ожидает {len(expected)} аргументов, "
+            f"получено {len(args)}"
+        )
+
+    for expression, address in zip(args, expected):
+        if expression.startswith('"') and expression.endswith('"'):
+            raise ValueError(
+                "Передача строковых литералов в параметры пока не поддерживается"
+            )
+
+        if parse_function_call(expression):
+            raise ValueError(
+                "Вложенные вызовы функций в аргументах пока не поддерживаются"
+            )
+
+        if do_if_math(expression, "r0") == 0:
+            load_operand(expression, "r0")
+
+        printl(f"store [0x{address:04X}], r0")
+
+    printl(f"call {name}")
 
 def translate(input_file, output_file):
-    global flag_for_if, in_interrupt, function_names, in_function
-    import re
+    global flag_for_if, in_interrupt, function_names, in_function, function_local_symbols
+    global symbol_table, var_addr, data_addr, data_lines, output_lines
+    global function_output, function_param_addrs, function_param_names
+    global string_addresses
+    global program_ast, context_stack, block, if_counter, while_counter
+    global global_symbol_table, current_function
 
-    with open(input_file) as f:
+    symbol_table = {"count": 0x3000}
+    global_symbol_table = {"count": 0x3000}
+    var_addr = 0x3004
+    data_lines = []
+    string_addresses = {}
+    function_local_symbols = {}
+    output_lines = []
+    function_output = []
+    function_param_addrs = {}
+    function_param_names = {}
+    program_ast = Program()
+    context_stack = [program_ast]
+    block = []
+    if_counter = 0
+    while_counter = 0
+    flag_for_if = 0
+    in_interrupt = False
+    in_function = False
+    current_function = ""
+
+    with open(input_file, encoding="utf-8") as f:
         source_lines = f.readlines()
 
-    function_names = {
-        match.group(1)
-        for source_line in source_lines
-        if (match := re.match(
-            r"\s*function\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(\s*\)\s*\{",
+    current_pre_function = None
+    function_brace_depth = 0
+
+    for source_line in source_lines:
+        stripped = source_line.strip()
+
+        function_match = re.match(
+            r"function\s+([A-Za-z_][A-Za-z0-9_]*)\s*\((.*?)\)\s*\{",
+            stripped
+        )
+
+        if function_match:
+            current_pre_function = function_match.group(1)
+            function_local_symbols[current_pre_function] = {}
+            function_brace_depth = (
+                stripped.count("{") - stripped.count("}")
+            )
+            continue
+
+        let_match = re.match(
+            r'let\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$',
+            stripped
+        )
+
+        if let_match:
+            name, value = let_match.groups()
+
+            if current_pre_function is None:
+                target_symbols = global_symbol_table
+            else:
+                target_symbols = function_local_symbols[
+                    current_pre_function
+                ]
+
+            if name not in target_symbols:
+                if value.startswith('"') and value.endswith('"'):
+                    text = value[1:-1]
+                    encoded = [ord(char) for char in text]
+
+                    if any(byte > 255 for byte in encoded):
+                        raise ValueError(
+                            "pstr поддерживает только символы "
+                            "размером в один байт"
+                        )
+
+                    if name in string_addresses:
+                        raise ValueError(
+                            f"Повторное имя строковой переменной: {name}"
+                        )
+
+                    current_addr = var_addr
+                    string_addresses[name] = current_addr
+                    target_symbols[name] = current_addr
+                    var_addr += len(encoded) + 1
+
+                else:
+                    current_addr = allocate_word_slot()
+                    target_symbols[name] = current_addr
+
+        if current_pre_function is not None:
+            function_brace_depth += (
+                stripped.count("{") - stripped.count("}")
+            )
+
+            if function_brace_depth == 0:
+                current_pre_function = None
+
+    symbol_table.update(global_symbol_table)
+    for source_line in source_lines:
+        match = re.match(
+            r"\s*function\s+([A-Za-z_][A-Za-z0-9_]*)\s*\((.*?)\)\s*\{",
             source_line
-        ))
-    }
+        )
+
+        if match:
+            name = match.group(1)
+            params = split_arguments(match.group(2))
+
+            if name in function_param_addrs:
+                raise ValueError(f"Повторное объявление функции: {name}")
+
+            if len(set(params)) != len(params) or any(
+                not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", item)
+                for item in params
+            ):
+                raise ValueError(
+                    f"Некорректный список параметров функции {name}"
+                )
+
+            addresses = []
+
+            for _ in params:
+                addresses.append(allocate_word_slot())
+
+            function_param_addrs[name] = addresses
+            function_param_names[name] = params
+
+    function_names = set(function_param_addrs)
     with open(input_file) as f:
         for line in f:
             line = line.strip()
             if not line or line.startswith("//"):
                 continue
             function_match = re.match(
-                r"function\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(\s*\)\s*\{",
+                r"function\s+([A-Za-z_][A-Za-z0-9_]*)\s*\((.*?)\)\s*\{",
                 line
             )
 
@@ -84,11 +284,31 @@ def translate(input_file, output_file):
 
                 in_function = True
                 current_function = function_match.group(1)
+                params = function_param_names[current_function]
+
+                scoped_symbols = dict(global_symbol_table)
+                scoped_symbols.update(
+                    function_local_symbols.get(current_function, {})
+                )
+
+                for param_name, param_addr in zip(
+                    params,
+                    function_param_addrs[current_function]
+                ):
+                    if param_name in scoped_symbols:
+                        raise ValueError(
+                            f"Параметр {param_name} функции "
+                            f"{current_function} конфликтует с глобальной переменной"
+                        )
+
+                    scoped_symbols[param_name] = param_addr
+
+                symbol_table = scoped_symbols
 
                 function_body = Program()
                 context_stack.append(function_body)
 
-                program_ast.add(FunctionDecl(current_function, function_body))
+                program_ast.add(FunctionDecl(current_function, params, function_body))
                 printl(f"{current_function}:")
                 continue
 
@@ -117,8 +337,9 @@ def translate(input_file, output_file):
                 program_ast.statements.insert(0, int_node)
                 continue
             if in_function and line == "}" and not block:
-                printl("ret")
                 context_stack.pop()
+                symbol_table = dict(global_symbol_table)
+
                 in_function = False
                 current_function = ""
                 continue
@@ -163,9 +384,7 @@ def translate(input_file, output_file):
 
 def do_return(line):
     value_part = line[len("return "):].strip()
-    return_node = Return(
-        parse_expression(value_part, symbol_table)
-    )
+    return_node = Return(parse_expression(value_part, symbol_table))
     add_to_current_context(return_node)
 
     if do_if_math(value_part, "r0") == 0:
@@ -176,55 +395,89 @@ def do_return(line):
 
 
 def do_let(line):
-    global var_addr, symbol_table
+    global var_addr, symbol_table, global_symbol_table
 
     parts = line.split("=", 1)
     var_part = parts[0].strip()
     value_part = parts[1].strip()
     var_name = var_part.replace("let ", "").strip()
+    if value_part.startswith('"') and value_part.endswith('"'):
+        text = value_part[1:-1]
+        if var_name not in string_addresses:
+            raise ValueError(
+                f"Строка {var_name} не была учтена при предварительном анализе"
+            )
+        current_addr = string_addresses[var_name]
+        symbol_table[var_name] = current_addr
+        if not in_function:
+            global_symbol_table[var_name] = current_addr
+
+        add_to_current_context(
+            LetDecl(var_name, String(text))
+        )
+
+        put_pstr(text, current_addr)
+        return
+
     if var_name in symbol_table:
         current_addr = symbol_table[var_name]
     else:
-        current_addr = var_addr
+        current_addr = allocate_word_slot()
         symbol_table[var_name] = current_addr
-        var_addr = var_addr + 4
 
-    if value_part.endswith("()") and value_part[:-2] in function_names:
-        function_name = value_part[:-2]
-        let_node = LetDecl(var_name, FunctionCall(function_name))
+        if not in_function:
+            global_symbol_table[var_name] = current_addr
+
+    #Вызов функции
+    call = parse_function_call(value_part)
+
+    if call and call[0] in function_names:
+        function_name, args = call
+
+        let_node = LetDecl(
+            var_name,
+            FunctionCall(
+                function_name,
+                [
+                    parse_expression(arg, symbol_table)
+                    for arg in args
+                ]
+            )
+        )
+
         add_to_current_context(let_node)
+        emit_function_call(function_name, args)
 
-        printl(f"call {function_name}")
-        printl(f"store [0x{symbol_table[var_name]:04X}], r0")
-        return
-
-    if value_part.startswith('"') and value_part.endswith('"'):
-        text = value_part[1:-1]
-        string_node = String(text)
-        let_node = LetDecl(var_name, string_node)
-        add_to_current_context(let_node)
-        var_addr = put_pstr(text, current_addr)
+        printl(
+            f"store [0x{symbol_table[var_name]:04X}], r0"
+        )
         return
     value_node = parse_expression(value_part, symbol_table)
     let_node = LetDecl(var_name, value_node)
     add_to_current_context(let_node)
+
     if do_if_math(value_part, "r0") == 0:
         load_operand(value_part, "r0")
     printl(f"store [0x{symbol_table[var_name]:04X}], r0")
-
 
 def put_pstr(text, current_addr):
     encoded = [ord(char) for char in text]
 
     if any(value > 255 for value in encoded):
-        raise ValueError("pstr поддерживает только символы размером в один байт")
+        raise ValueError(
+            "pstr поддерживает только символы размером в один байт"
+        )
 
-    data_lines.append(
-        f"org 0x{current_addr:04X}\n" + "db " + ", ".join([str(len(encoded))] + [str(value) for value in encoded])
-    )
+    printl(f"load r0, #{len(encoded)}")
+    printl(f"store_byte [0x{current_addr:04X}], r0")
+
+    for offset, value in enumerate(encoded, start=1):
+        printl(f"load r0, #{value}")
+        printl(
+            f"store_byte [0x{current_addr + offset:04X}], r0"
+        )
 
     return current_addr + len(encoded) + 1
-
 
 def load_operand(value, register):
     if ("read_word" in value) or ("read_byte" in value):
@@ -242,8 +495,17 @@ def load_operand(value, register):
 
     elif value.lstrip("-").isdigit() or value.startswith("0x"):
         printl(f"load {register}, #{value}")
+
+    elif value in string_addresses:
+        # Имя строки обозначает адрес Pascal-строки.
+        printl(
+            f"load {register}, #0x{string_addresses[value]:04X}"
+        )
+
     else:
-        printl(f"load {register}, [0x{symbol_table[value]:04X}]")
+        printl(
+            f"load {register}, [0x{symbol_table[value]:04X}]"
+        )
 
 
 def do_if_math(line, reg="r0"):
@@ -443,16 +705,22 @@ def do_change_value(line):
     value_part = parts[1].strip()
     addr = symbol_table[var_name]
 
-    if value_part.endswith("()") and value_part[:-2] in function_names:
-        function_name = value_part[:-2]
-
+    call = parse_function_call(value_part)
+    if call and call[0] in function_names:
+        function_name, args = call
         assign_node = Assign(
             var_name,
-            FunctionCall(function_name)
+            FunctionCall(
+                function_name,
+                [
+                    parse_expression(arg, symbol_table)
+                    for arg in args
+                ]
+            )
         )
         add_to_current_context(assign_node)
+        emit_function_call(function_name, args)
 
-        printl(f"call {function_name}")
         printl(f"store [0x{addr:04X}], r0")
         return
     
