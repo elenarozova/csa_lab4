@@ -520,7 +520,7 @@ store_byte [addr+1], r0        ; символ 0
 
 ## DataPath
 
-![DataPath](doc/datapath (1).png)
+![DataPath](doc/datapath.png)
 
 ## ControlUnit
 
