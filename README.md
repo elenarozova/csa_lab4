@@ -520,77 +520,14 @@ store_byte [addr+1], r0        ; символ 0
 
 ## DataPath
 
-![DataPath](doc/datapath.png)
-
-DataPath реализован в классе `Processor` и включает следующие компоненты:
-
-**Арифметико-логическое устройство (ALU):**
-- 32-битное АЛУ с поддержкой операций: add, sub, adc, mul, div, mod, and, or, lsl, lsr, cmp
-- Устанавливает флаги Z (zero), N (negative), C (carry), V (overflow)
-- Флаг C используется для инструкции adc (сложение с переносом)
-
-**Кэш-память (Cache):**
-- Организация: direct-mapped
-- Параметры: 16 линий, размер строки 4 байта
-- Компоненты: Tag Array, Comparator, Data Array, Cache Control
-- Скорость доступа: HIT = 1 такт, MISS = 10 тактов
-
-**Память (Memory):**
-- Размер: 64 КБ (16-битная адресация)
-- Архитектура: фон Неймановская (единое пространство для команд и данных)
-- Порядок байт: little-endian
-
-**Порты ввода-вывода (Memory-Mapped I/O):**
-- `0x0080` — порт ввода (Input Port), отображается на R_INT
-- `0x0084` — порт вывода (Output Port)
-
-**Шины:**
-- **Data Bus [31:0]** — двунаправленная шина данных
-- **Address Bus [15:0]** — однонаправленная шина адреса
+![DataPath](doc/datapath (1).png)
 
 ## ControlUnit
 
-![ControlUnit](doc/Control_unit.png)
+![ControlUnit](doc/controlunit.png)
 
-
-Control Unit реализована как **Hardwired** (комбинационная логика) и включает следующие блоки:
-
-**Instruction Decoder:**
-- Декодирует Opcode (8 бит) и Mode (4 бита) из IR
-- Определяет длину инструкции (1, 3, 4 или 5 байт)
-- Генерирует сигнал `operation` для ALU
-
-**Control Logic:**
-- Обрабатывает флаги NZVC для условных переходов
-- Генерирует сигнал `Branch_Condition`
-
-**Interrupt Controller:**
-- Обрабатывает запросы прерываний (Trap_Request)
-- Проверяет флаг IE (Interrupt Enable)
-- Генерирует сигнал `do_interrupt`
-
-**Step Counter:**
-- Считает такты для многотактовых операций (например, ожидание данных из RAM при MISS в кэше)
-- Получает сигналы `Cache_Ready` и `Miss/Hit`
-
-**Signal Generator:**
-- Центральный блок, генерирующий все управляющие сигналы:
-  - `PC_Write`, `pc_sel[1:0]` — управление PC
-  - `Reg_Write`, `Writeback_Src` — запись в регистры
-  - `flags_load` — загрузка флагов
-  - `op_alu[3:0]` — операция ALU
-  - `mux_alu_l_sel[1:0]` — выбор операнда ALU
-  - `load_epc` — сохранение EPC при прерывании
-  - `IE_Clear/IE_Set` — управление прерываниями
-  - `Mem_Write/mem_read` — чтение/запись памяти
-  - `Byte_Enable` — разрешение байта для load_byte/store_byte
-
-**Входы Control Unit:**
-- `Opcode[7:0]`, `Mode[3:0]` — из IR
-- `flag NZVC` — из Flags Register
-- `Trap_Request` — от Input
-- `IE` — флаг разрешения прерываний
-- `Cache_Ready`, `Miss/Hit` — от кэша
+## Cache
+![Cache](doc/cache.png)
 
 ## Особенности реализации моделирования
 
