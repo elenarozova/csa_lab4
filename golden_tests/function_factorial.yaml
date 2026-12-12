@@ -1,0 +1,31 @@
+
+name: function_factorial
+description: "Проверка объявления, вызова и возврата из функции"
+
+source_code: |
+  interrupt {
+  }
+
+  let n = 5
+  let result = factorial()
+
+  print_byte(result, 0x84)
+
+  function factorial() {
+      let result = 1
+      let i = 1
+
+      while (i <= n) {
+          result = result * i
+          i = i + 1
+      }
+
+      return result
+  }
+
+input_schedule: []
+
+output_codes: [120]
+cycles_total: 1650
+cache_hits: 226
+cache_misses: 31

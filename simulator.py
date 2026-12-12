@@ -86,6 +86,7 @@ class Processor:
 
         self.pc = 0x0100  # счётчик команд
         self.epc = 0x0000  # то, куда мы будем кидать pc при прерываниях
+        self.sp = 0xFFFC
         self.ir = []
         self.r_int = 0  # регистр прерывания
         self.ie = 0  # разрешение прерываний
@@ -130,7 +131,7 @@ class Processor:
             self.opcode = self.memory.read_byte(self.pc)
             self.ir = [self.opcode]
             self.step_cnt = 1
-            if self.opcode in [0x40, 0x41, 0x42, 0x43]:
+            if self.opcode in [0x40, 0x41, 0x42, 0x43, 0x45]:
                 self.instr_len = 1
             else:
                 self.instr_len = 3
@@ -139,8 +140,8 @@ class Processor:
             next_byte = self.memory.read_byte(self.pc + len(self.ir))
             self.ir.append(next_byte)
             if len(self.ir) == 3:
-                if self.opcode in [0x30, 0x31, 0x32, 0x33, 0x34]:
-                    self.instr_len = 3  # у прыжков всегда 3 байта
+                if self.opcode in [0x30, 0x31, 0x32, 0x33, 0x34, 0x44]:
+                    self.instr_len = 3  #у прыжков всегда 3 байта
                 else:
                     self.mode = (self.ir[2] >> 4) & 0x0F
                     if self.mode in [0, 4, 5]:
@@ -156,7 +157,7 @@ class Processor:
 
     def decode(self):
         self.log(f"[Такт {self.cycles}] DECODE")
-        if self.opcode not in [0x40, 0x41, 0x42, 0x43]:
+        if self.opcode not in [0x40, 0x41, 0x42, 0x43,  0x44, 0x45]:
             self.rd = (self.ir[1] >> 4) & 0x0F
             self.rs = self.ir[1] & 0x0F
             self.rt = self.ir[2] & 0x0F
@@ -385,6 +386,28 @@ class Processor:
             self.halted = True
             self.state = "HALT"
             return
+        elif self.opcode == 0x44:
+            addr = self.ir[1] | (self.ir[2] << 8)
+            return_address = self.pc + self.instr_len
+
+            self.memory.write_word(self.sp, return_address)
+            self.sp -= 4
+            self.pc = addr
+
+            self.log(
+                f"[Такт {self.cycles}] EXECUTE: call 0x{addr:04X}, "
+                f"возврат на 0x{return_address:04X}"
+            )
+
+        elif self.opcode == 0x45:
+            self.sp += 4
+            return_address = self.memory.read_word(self.sp)
+            self.pc = return_address
+
+            self.log(
+                f"[Такт {self.cycles}] EXECUTE: ret, "
+                f"возврат на 0x{return_address:04X}"
+            )
         else:
             self.log(f"Неизвестная команда 0x{self.opcode:02X}")
 
@@ -396,7 +419,7 @@ class Processor:
         if self.opcode in [0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x10, 0x12]:
             self.write_register(self.rd, self.result)
 
-        if self.opcode in [0x30, 0x31, 0x32, 0x33, 0x34]:
+        if self.opcode in [0x30, 0x31, 0x32, 0x33, 0x34, 0x44, 0x45]:
             pass
         elif self.opcode == 0x42:
             pass

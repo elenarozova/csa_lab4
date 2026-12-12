@@ -107,6 +107,21 @@ class Program:
     def add(self, node):
         self.statements.append(node)
 
+class FunctionDecl:
+    def __init__(self, name, body):
+        self.name = name
+        self.body = body
+
+
+class FunctionCall:
+    def __init__(self, name):
+        self.name = name
+
+
+class Return:
+    def __init__(self, value):
+        self.value = value
+
 
 def parse_let(line, symbol_table):
     parts = line.split("=")
@@ -191,6 +206,14 @@ def print_ast(node, indent=0, file=None):
         print_ast(node.body, indent + 1, file)
     elif isinstance(node, String):
         print(f"{prefix}String('{node.value}')", file=file)
+    elif isinstance(node, FunctionDecl):
+        print(f"{prefix}FunctionDecl({node.name})", file=file)
+        print_ast(node.body, indent + 1, file)
+    elif isinstance(node, FunctionCall):
+        print(f"{prefix}FunctionCall({node.name})", file=file)
+    elif isinstance(node, Return):
+        print(f"{prefix}Return", file=file)
+        print_ast(node.value, indent + 1, file)
 
 
 def parse_expression(expr_str, symbol_table):

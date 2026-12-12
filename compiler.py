@@ -1,4 +1,5 @@
 import sys
+import re
 
 from ast_parser import (
     Assign,
@@ -14,6 +15,9 @@ from ast_parser import (
     parse_a_lot_of_conditions,
     parse_expression,
     print_ast,
+    FunctionDecl,
+    FunctionCall,
+    Return,
 )
 
 symbol_table = {"count": 0x3000}
@@ -30,6 +34,10 @@ in_interrupt = False
 output_lines: list[str] = []
 program_ast = Program()
 context_stack = [program_ast]
+in_function = False
+current_function = ""
+function_output: list[str] = []
+function_names: set[str] = set()
 
 
 def add_to_current_context(node):
@@ -37,15 +45,51 @@ def add_to_current_context(node):
 
 
 def printl(line):
-    output_lines.append(line)
+    if in_function:
+        function_output.append(line)
+    else:
+        output_lines.append(line)
 
 
 def translate(input_file, output_file):
-    global flag_for_if, in_interrupt
+    global flag_for_if, in_interrupt, function_names, in_function
+    import re
+
+    with open(input_file) as f:
+        source_lines = f.readlines()
+
+    function_names = {
+        match.group(1)
+        for source_line in source_lines
+        if (match := re.match(
+            r"\s*function\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(\s*\)\s*\{",
+            source_line
+        ))
+    }
     with open(input_file) as f:
         for line in f:
             line = line.strip()
             if not line or line.startswith("//"):
+                continue
+            function_match = re.match(
+                r"function\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(\s*\)\s*\{",
+                line
+            )
+
+            if function_match:
+                if in_function or block:
+                    raise ValueError(
+                        "Объявление функции допустимо только на верхнем уровне"
+                    )
+
+                in_function = True
+                current_function = function_match.group(1)
+
+                function_body = Program()
+                context_stack.append(function_body)
+
+                program_ast.add(FunctionDecl(current_function, function_body))
+                printl(f"{current_function}:")
                 continue
 
             if line.startswith("interrupt"):
@@ -72,6 +116,12 @@ def translate(input_file, output_file):
                 int_node = Interrupt(int_body)
                 program_ast.statements.insert(0, int_node)
                 continue
+            if in_function and line == "}" and not block:
+                printl("ret")
+                context_stack.pop()
+                in_function = False
+                current_function = ""
+                continue
 
             if line.startswith("}"):
                 if flag_for_if != 0:
@@ -95,15 +145,34 @@ def translate(input_file, output_file):
                 do_print(line)
             elif "=" in line:
                 do_change_value(line)
+            if line.startswith("return "):
+                if not in_function:
+                    raise ValueError("return разрешён только внутри function")
+                do_return(line)
+                continue
 
     if flag_for_if != 0:
         printl(f"{flag_for_if}:")
     printl("halt")
+    output_lines.extend(function_output)
     output_lines.extend(data_lines)
     with open("program_ast.txt", "w") as f:
         print_ast(program_ast, file=f)
     with open(output_file, "w") as f:
         f.write("\n".join(output_lines))
+
+def do_return(line):
+    value_part = line[len("return "):].strip()
+    return_node = Return(
+        parse_expression(value_part, symbol_table)
+    )
+    add_to_current_context(return_node)
+
+    if do_if_math(value_part, "r0") == 0:
+        load_operand(value_part, "r0")
+
+    printl("ret")
+
 
 
 def do_let(line):
@@ -113,13 +182,22 @@ def do_let(line):
     var_part = parts[0].strip()
     value_part = parts[1].strip()
     var_name = var_part.replace("let ", "").strip()
-
     if var_name in symbol_table:
         current_addr = symbol_table[var_name]
     else:
         current_addr = var_addr
         symbol_table[var_name] = current_addr
         var_addr = var_addr + 4
+
+    if value_part.endswith("()") and value_part[:-2] in function_names:
+        function_name = value_part[:-2]
+        let_node = LetDecl(var_name, FunctionCall(function_name))
+        add_to_current_context(let_node)
+
+        printl(f"call {function_name}")
+        printl(f"store [0x{symbol_table[var_name]:04X}], r0")
+        return
+
     if value_part.startswith('"') and value_part.endswith('"'):
         text = value_part[1:-1]
         string_node = String(text)
@@ -364,6 +442,20 @@ def do_change_value(line):
     var_name = parts[0].strip()
     value_part = parts[1].strip()
     addr = symbol_table[var_name]
+
+    if value_part.endswith("()") and value_part[:-2] in function_names:
+        function_name = value_part[:-2]
+
+        assign_node = Assign(
+            var_name,
+            FunctionCall(function_name)
+        )
+        add_to_current_context(assign_node)
+
+        printl(f"call {function_name}")
+        printl(f"store [0x{addr:04X}], r0")
+        return
+    
     value_node = parse_expression(value_part, symbol_table)
     assign_node = Assign(var_name, value_node)
     add_to_current_context(assign_node)

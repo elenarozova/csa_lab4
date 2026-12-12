@@ -34,6 +34,8 @@ OPCODES = {
     "int_disable": 0x41,
     "reti": 0x42,
     "halt": 0x43,
+    "call": 0x44,
+    "ret": 0x45,
 }
 
 
@@ -192,9 +194,9 @@ def get_operand_mode(op_str):
 def calculate_length(mnemonic, raw):
     if mnemonic == "db":
         return len(raw)
-    if mnemonic in ["halt", "reti", "int_enable", "int_disable"]:
+    if mnemonic in ["halt", "reti", "int_enable", "int_disable", "ret"]:
         return 1
-    if mnemonic in ["jmp", "jeq", "jne", "jlt", "jgt"]:
+    if mnemonic in ["jmp", "jeq", "jne", "jlt", "jgt", "call"]:
         return 3
     if not raw:
         return 3
@@ -226,9 +228,9 @@ def encode_instruction(instr, labels):
                 raise ValueError(f"db: значение вне диапазона байта: {value}")
             values.append(number)
         return values
-    if mnemonic in ["halt", "reti", "int_enable", "int_disable"]:
+    if mnemonic in ["halt", "reti", "int_enable", "int_disable", "ret"]:
         return [OPCODES[mnemonic]]
-    if mnemonic in ["jmp", "jeq", "jne", "jlt", "jgt"] and len(oper) >= 1:
+    if mnemonic in ["jmp", "jeq", "jne", "jlt", "jgt", "call"] and len(oper) >= 1:
         mode, addr = parse_oper(oper[0].rstrip(","), labels)
         bytes_list = [OPCODES[mnemonic]]
         bytes_list.append(addr & 0xFF)
